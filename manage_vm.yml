@@ -1,38 +1,73 @@
 ---
 - name: Manage ec2 instance
   hosts: localhost
-  collections:
-    - amazon.aws
+  connection: local
+  gather_facts: false
   vars:
     region: us-east-2
     instance_name: rhel10-demo
     state: stopped # stopped or running or terminated
+    confirm_name: "" # terminated のときだけ、instance_name と同じ値が必要
 
   tasks:
-    - name: Show the current state of the instance
+    - name: Validate the requested operation
+      ansible.builtin.assert:
+        that:
+          - state in ['running', 'stopped', 'terminated']
+        fail_msg: "state は running / stopped / terminated のいずれかです (指定値: {{ state }})"
+
+    # 削除は元に戻せないため、名前の再入力を必須にする
+    - name: Require the instance name again before terminating
+      ansible.builtin.assert:
+        that:
+          - confirm_name | default('', true) == instance_name
+        fail_msg: "terminated を実行するには、confirm_name に '{{ instance_name }}' を入力してください"
+      when: state == 'terminated'
+
+    - name: Find the instance by Name tag (terminated instances are ignored)
       amazon.aws.ec2_instance_info:
         region: "{{ region }}"
         filters:
           "tag:Name": "{{ instance_name }}"
+          instance-state-name:
+            - pending
+            - running
+            - stopping
+            - stopped
       register: ec2_info
 
-    # 1. 該当するインスタンスが存在しない場合の安全なアサート（または警告）
-    - name: Fail if target instance is not found
+    - name: Fail unless exactly one instance matches
       ansible.builtin.assert:
         that:
-          - ec2_info.instances | length > 0
-        fail_msg: "Target EC2 instance '{{ instance_name }}' was not found in region '{{ region }}'."
-        success_msg: "Found EC2 instance '{{ instance_name }}'."
+          - ec2_info.instances | length == 1
+        fail_msg: >-
+          Name タグ '{{ instance_name }}' のインスタンスがリージョン {{ region }} に
+          {{ ec2_info.instances | length }} 台あります (1 台である必要があります)
+          {{ ec2_info.instances | map(attribute='instance_id') | list }}
 
     - name: Display the current state of the instance
       ansible.builtin.debug:
-        msg: "Current state of the instance '{{ instance_name }}': {{ ec2_info.instances[0].state.name }}"
+        msg: >-
+          {{ instance_name }} ({{ ec2_info.instances[0].instance_id }}):
+          {{ ec2_info.instances[0].state.name }} -> {{ state }}
 
     - name: Manage EC2 instance
       amazon.aws.ec2_instance:
         region: "{{ region }}"
-        instance_ids: "{{ ec2_info.instances[0].instance_id }}"
+        instance_ids:
+          - "{{ ec2_info.instances[0].instance_id }}"
         wait: true
         wait_timeout: 600
         state: "{{ state }}"
       register: ec2_result
+
+    - name: Get the resulting state
+      amazon.aws.ec2_instance_info:
+        region: "{{ region }}"
+        instance_ids:
+          - "{{ ec2_info.instances[0].instance_id }}"
+      register: final_info
+
+    - name: Show the result
+      ansible.builtin.debug:
+        msg: "{{ instance_name }}: {{ final_info.instances[0].state.name | default('terminated') }}"

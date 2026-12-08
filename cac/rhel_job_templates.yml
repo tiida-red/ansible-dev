@@ -378,3 +378,41 @@ rhel_job_templates:
           type: text
           required: true
           default: "{{ cac_aws_region }}"
+
+  - name: AWS - Manage VM
+    playbook: manage_vm.yml
+    description: インスタンスの起動 / 停止 / 削除
+    become_enabled: false
+    ask_limit_on_launch: false
+    credentials:
+      - "{{ cac_aws_credential }}"
+    survey_enabled: true
+    survey_spec:
+      name: Manage VM
+      description: 対象インスタンスと操作
+      spec:
+        - question_name: 対象インスタンス名 (Name タグ)
+          variable: instance_name
+          type: text
+          required: true
+        - question_name: 操作
+          question_description: running=起動 / stopped=停止 / terminated=削除 (元に戻せません)
+          variable: state
+          type: multiplechoice
+          required: true
+          default: running
+          choices:
+            - running
+            - stopped
+            - terminated
+        - question_name: 削除の確認 (terminated のときだけ)
+          question_description: 削除する場合は、対象インスタンス名をもう一度入力
+          variable: confirm_name
+          type: text
+          required: false
+          default: ""
+        - question_name: リージョン
+          variable: region
+          type: text
+          required: true
+          default: "{{ cac_aws_region }}"
