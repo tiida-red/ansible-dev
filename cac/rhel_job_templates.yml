@@ -22,6 +22,12 @@ cac_report_git_repo: "https://github.com/tiida-red/ansible-update-reports.git"  
 # Git のトークンを入れた AAP の認証情報 (種類: Report Git Token) の名前。AAP の画面で作成する
 cac_report_credential: "report-git-token"
 
+# --- AWS 操作用 (VM 作成)。環境ごとに違う値は envs/<環境名>.yml で上書きする ---
+cac_aws_credential: "AWS" # AAP に作成済みの認証情報 (種類: Amazon Web Services) の名前
+cac_aws_region: us-east-2
+cac_aws_availability_zone: us-east-2a
+cac_aws_key_name: "" # Survey のキーペア名の既定値
+
 # --- OS 別アップデート用ジョブテンプレートとワークフローで共通の Survey ---
 update_survey: &update_survey
   name: Update options
@@ -258,3 +264,117 @@ rhel_job_templates:
           required: true
           min: 1
           max: 32
+
+  - name: AWS - Create VM
+    playbook: create_vm.yml
+    description: 既存の VPC/サブネットに RHEL 10 の EC2 インスタンスを作成する
+    become_enabled: false
+    # localhost で AWS API を呼ぶため、Limit は受け取らず、認証情報は AWS のみ
+    ask_limit_on_launch: false
+    credentials:
+      - "{{ cac_aws_credential }}"
+    survey_enabled: true
+    survey_spec:
+      name: Create VM
+      description: 作成する EC2 インスタンス
+      spec:
+        - question_name: インスタンス名 (ホスト名)
+          question_description: 英数字と - のみ (63 文字以内)。同じ名前のインスタンスがあると新規作成されません
+          variable: instance_name
+          type: text
+          required: true
+          min: 1
+          max: 63
+        - question_name: インスタンスタイプ
+          variable: instance_type
+          type: text
+          required: true
+          default: t3.micro
+        - question_name: ルートボリューム (GB)
+          variable: root_volume_size
+          type: integer
+          required: true
+          default: 30
+          min: 10
+          max: 1000
+        - question_name: キーペア名
+          question_description: 対象リージョンに登録済みの EC2 キーペア
+          variable: key_name
+          type: text
+          required: true
+          default: "{{ cac_aws_key_name }}"
+        - question_name: リージョン
+          variable: region
+          type: text
+          required: true
+          default: "{{ cac_aws_region }}"
+        - question_name: アベイラビリティゾーン
+          question_description: 上のリージョン内のものを指定
+          variable: availability_zone
+          type: text
+          required: true
+          default: "{{ cac_aws_availability_zone }}"
+        - question_name: サブネット種別
+          question_description: Name タグにこの文字列を含むサブネットを使う
+          variable: subnet_type
+          type: multiplechoice
+          required: true
+          default: private
+          choices:
+            - private
+            - public
+
+  - name: AWS - Change Instance Type
+    playbook: change_instance_type.yml
+    description: インスタンスを停止してタイプを変更し、起動する
+    become_enabled: false
+    ask_limit_on_launch: false
+    credentials:
+      - "{{ cac_aws_credential }}"
+    survey_enabled: true
+    survey_spec:
+      name: Change instance type
+      description: 対象インスタンスは停止→起動されます
+      spec:
+        - question_name: 対象インスタンス名 (Name タグ)
+          question_description: 停止中のインスタンスも、変更後は起動されます
+          variable: target_hostname
+          type: text
+          required: true
+        - question_name: 変更後のインスタンスタイプ
+          question_description: 例 t3.small (今と同じ CPU アーキテクチャのもの)
+          variable: instance_type
+          type: text
+          required: true
+        - question_name: リージョン
+          variable: region
+          type: text
+          required: true
+          default: "{{ cac_aws_region }}"
+
+  - name: AWS - Change Security Group
+    playbook: change_security_group.yml
+    description: インスタンスのセキュリティグループを既存のものに付け替える
+    become_enabled: false
+    ask_limit_on_launch: false
+    credentials:
+      - "{{ cac_aws_credential }}"
+    survey_enabled: true
+    survey_spec:
+      name: Change security group
+      description: 指定したセキュリティグループだけが残ります (今のものは外れます)
+      spec:
+        - question_name: 対象インスタンス名 (Name タグ)
+          variable: target_hostname
+          type: text
+          required: true
+        - question_name: セキュリティグループ名 (カンマ区切り)
+          question_description: 対象インスタンスと同じ VPC の既存グループ。SSH を許可するグループを含めないと接続できなくなります
+          variable: security_group_names
+          type: text
+          required: true
+        - question_name: リージョン
+          variable: region
+          type: text
+          required: true
+          default: "{{ cac_aws_region }}"

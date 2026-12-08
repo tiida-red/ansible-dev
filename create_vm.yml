@@ -16,6 +16,13 @@
     availability_zone: us-east-2a # availability zone to select subnet from
 
   tasks:
+    # インスタンス名は cloud-init で実行するコマンドに埋め込むため、使える文字を制限する
+    - name: validate instance_name
+      ansible.builtin.assert:
+        that:
+          - instance_name is match('[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\Z')
+        fail_msg: "インスタンス名は英数字と - のみ (先頭と末尾は英数字、63 文字以内) です (指定値: {{ instance_name }})"
+
    #------------------------------------------------------------
    # 1. VPC取得
    #------------------------------------------------------------  

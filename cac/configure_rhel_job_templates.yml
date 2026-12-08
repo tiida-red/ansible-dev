@@ -1,21 +1,29 @@
 ---
 # rhel 系 Playbook を AAP (Automation Controller) にジョブテンプレートとして登録する (Configuration as Code)
 #
-# 接続情報は Playbook に書かず、環境変数で渡します:
-#   export CONTROLLER_HOST=https://aap.example.com
-#   export CONTROLLER_USERNAME=admin
-#   export CONTROLLER_PASSWORD=...        # または CONTROLLER_OAUTH_TOKEN
-#   export CONTROLLER_VERIFY_SSL=false    # 検証環境のみ
+# AAP ごとの接続情報と名前は cac/envs/<環境名>.yml に持つ (envs/example.yml が雛形)。
+# 環境ファイルは Git に入れず、ansible-vault で暗号化する。
 #
 # 実行:
 #   ansible-galaxy collection install -r cac/collections-requirements.yml
-#   ansible-playbook cac/configure_rhel_job_templates.yml
+#   ansible-playbook cac/configure_rhel_job_templates.yml -e @cac/envs/<環境名>.yml --ask-vault-pass
+#
+# 環境ファイルを指定しない場合は、環境変数 CONTROLLER_HOST / CONTROLLER_USERNAME /
+# CONTROLLER_PASSWORD / CONTROLLER_VERIFY_SSL と rhel_job_templates.yml の値を使う。
 - name: Configure RHEL job templates on AAP
   hosts: localhost
   connection: local
   gather_facts: false
   vars_files:
     - rhel_job_templates.yml
+  # 環境ファイルで指定した接続情報を ansible.controller の全モジュールに渡す
+  # (未指定なら省略され、モジュールが環境変数を読む)
+  module_defaults:
+    group/ansible.controller.controller:
+      controller_host: "{{ controller_host | default(omit, true) }}"
+      controller_username: "{{ controller_username | default(omit, true) }}"
+      controller_password: "{{ controller_password | default(omit, true) }}"
+      validate_certs: "{{ controller_verify_ssl | default(omit) }}" # false を残すため第2引数は付けない
 
   tasks:
     - name: Ensure project exists
@@ -58,7 +66,9 @@
         project: "{{ cac_project }}"
         playbook: "{{ item.playbook }}"
         inventory: "{{ item.inventory | default(cac_inventory) }}"
-        credentials: "{{ [cac_machine_credential] + (item.extra_credentials | default([]) | select | list) }}"
+        credentials: >-
+          {{ item.credentials
+             | default([cac_machine_credential] + (item.extra_credentials | default([]) | select | list)) }}
         execution_environment: "{{ cac_execution_environment | default(omit, true) }}"
         job_type: "{{ item.job_type | default('run') }}"
         become_enabled: "{{ item.become_enabled | default(false) }}"

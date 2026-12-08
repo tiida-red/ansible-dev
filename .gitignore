@@ -168,3 +168,7 @@ cython_debug/
 
 # Automation Hub token を含むため除外
 ansible.cfg
+
+# AAP の環境ごとの接続情報 (このリポジトリは公開のため除外)
+cac/envs/*
+!cac/envs/example.yml

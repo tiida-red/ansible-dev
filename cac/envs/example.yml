@@ -1,0 +1,34 @@
+---
+# 環境ファイルの雛形。コピーして <...> を書き換える:
+#   cp cac/envs/example.yml cac/envs/<環境名>.yml
+#   ansible-vault encrypt cac/envs/<環境名>.yml
+#   ansible-vault edit cac/envs/<環境名>.yml   # パスワードは暗号化後に入力する
+# --- AAP への接続 ---
+controller_host: "https://<AAP のホスト名>"
+controller_username: "admin"
+controller_password: "<パスワード>"
+controller_verify_ssl: true # false は自己署名証明書の検証環境のみ
+
+# --- AAP 上の名前 (rhel_job_templates.yml の値より優先される) ---
+cac_organization: "<組織名>"
+cac_project: "<プロジェクト名>"
+# false: 既存プロジェクトを使う / true: cac_project_scm_* で作成・更新する
+cac_manage_project: false
+cac_project_scm_url: "https://github.com/<org>/<repo>.git"
+cac_project_scm_branch: main
+cac_project_scm_credential: ""
+cac_inventory: "<インベントリ名>"
+cac_machine_credential: "<マシン認証情報名>"
+cac_execution_environment: "" # 空なら組織/既定の EE
+
+# --- AWS (VM 作成用) ---
+cac_aws_credential: "AWS" # 種類 Amazon Web Services の認証情報名
+cac_aws_region: us-east-2
+cac_aws_availability_zone: us-east-2a
+cac_aws_key_name: "<キーペア名>"
+
+# --- 確認結果レポート (環境ごとに別の非公開リポジトリにする) ---
+cac_report_git_repo: ""
+# 種類 Report Git Token の認証情報名。新しい AAP では "" で一度実行して種類を作り、
+# AAP の画面で認証情報を作成してから名前を設定して再実行する
+cac_report_credential: ""

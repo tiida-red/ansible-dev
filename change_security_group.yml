@@ -1,27 +1,96 @@
 ---
-- name: セキュリティグループ設定 playbook
+# 対象インスタンスのセキュリティグループを、既存のセキュリティグループに付け替える
+# (指定したものだけが残る。セキュリティグループのルールは変更しない)
+- name: Change EC2 security groups
   hosts: localhost
+  connection: local
   gather_facts: false
+
   vars:
-    region: "ap-northeast-1"
-    target_hostname: "my-rhel-server"  # 対象のインスタンス名（Nameタグ）を指定
-    security_group_name: "my-security-group"  # 設定するセキュリティグループ名
-    inbound_rules:
-      - proto: tcp
-        from_port: 22
-        to_port: 22
-        cidr_ip: "0.0.0.0/0"
+    region: "us-east-2"
+    target_hostname: "my-rhel-server" # 対象のインスタンス名（Nameタグ）
+    security_group_names: "" # 付け替え先 (カンマ区切り)
 
   tasks:
-    - name: "セキュリティグループの設定"
-      amazon.aws.ec2_group:
-        name: "{{ security_group_name }}"
-        description: "Security group for {{ target_hostname }}"
-        region: "{{ region }}"
-        rules: "{{ inbound_rules }}"
-        state: present
-      register: sg_result
+    - name: 付け替え先の一覧を作成
+      ansible.builtin.set_fact:
+        sg_names: "{{ security_group_names.split(',') | map('trim') | select | unique | list }}"
 
-    - name: "セキュリティグループ設定結果の表示"
-      debug:
-        msg: "セキュリティグループ {{ security_group_name }} の設定が完了しました。"
+    - name: 付け替え先が指定されていることを確認
+      ansible.builtin.assert:
+        that: sg_names | length > 0
+        fail_msg: "security_group_names にセキュリティグループ名を指定してください"
+
+    - name: Name タグで対象インスタンスを検索
+      amazon.aws.ec2_instance_info:
+        region: "{{ region }}"
+        filters:
+          "tag:Name": "{{ target_hostname }}"
+          instance-state-name:
+            - pending
+            - running
+            - stopping
+            - stopped
+      register: ec2_info
+
+    - name: 対象が 1 台であることを確認
+      ansible.builtin.assert:
+        that: ec2_info.instances | length == 1
+        fail_msg: >-
+          Name タグ '{{ target_hostname }}' のインスタンスがリージョン {{ region }} に
+          {{ ec2_info.instances | length }} 台あります (1 台である必要があります)
+
+    - name: 対象インスタンス情報をセット
+      ansible.builtin.set_fact:
+        target: "{{ ec2_info.instances[0] }}"
+
+    # 複数 NIC の場合、ec2_instance はセキュリティグループを変更せずに警告だけ出す
+    - name: ネットワークインターフェースが 1 つであることを確認
+      ansible.builtin.assert:
+        that: target.network_interfaces | length == 1
+        fail_msg: "ネットワークインターフェースが複数あるインスタンスには対応していません"
+
+    - name: 同じ VPC のセキュリティグループを検索
+      amazon.aws.ec2_security_group_info:
+        region: "{{ region }}"
+        filters:
+          vpc-id: "{{ target.vpc_id }}"
+          group-name: "{{ sg_names }}"
+      register: sg_info
+
+    - name: 指定した名前がすべて存在することを確認
+      ansible.builtin.assert:
+        that: missing | length == 0
+        fail_msg: "VPC {{ target.vpc_id }} に存在しないセキュリティグループ: {{ missing | join(', ') }}"
+      vars:
+        missing: "{{ sg_names | difference(sg_info.security_groups | map(attribute='group_name') | list) }}"
+
+    - name: 変更内容を表示
+      ansible.builtin.debug:
+        msg:
+          - "Instance : {{ target_hostname }} ({{ target.instance_id }})"
+          - "Before   : {{ target.security_groups | map(attribute='group_name') | list }}"
+          - "After    : {{ sg_names }}"
+
+    - name: セキュリティグループを付け替え
+      amazon.aws.ec2_instance:
+        region: "{{ region }}"
+        instance_ids:
+          - "{{ target.instance_id }}"
+        vpc_subnet_id: "{{ target.subnet_id }}"
+        security_groups: "{{ sg_info.security_groups | map(attribute='group_id') | list }}"
+        state: present
+
+    - name: 変更後の状態を取得
+      amazon.aws.ec2_instance_info:
+        region: "{{ region }}"
+        instance_ids:
+          - "{{ target.instance_id }}"
+      register: after_info
+
+    - name: 変更結果を確認
+      ansible.builtin.assert:
+        that: >-
+          after_info.instances[0].security_groups | map(attribute='group_name') | sort == sg_names | sort
+        success_msg: "付け替え完了: {{ after_info.instances[0].security_groups | map(attribute='group_name') | list }}"
+        fail_msg: "セキュリティグループが指定どおりになっていません"
