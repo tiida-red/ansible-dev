@@ -241,3 +241,20 @@ rhel_job_templates:
           default: 2048
           min: 256
           max: 32768
+
+  - name: RHEL - Add Sudo User
+    playbook: add-user-sudoenable.yml
+    description: ユーザーを作成し、パスワードなし sudo と SSH 公開鍵 (ec2-user からコピー) を設定する
+    become_enabled: true
+    survey_enabled: true
+    survey_spec:
+      name: Sudo user
+      description: 作成するユーザー
+      spec:
+        - question_name: ユーザー名
+          question_description: 英小文字か _ で始まり、英小文字・数字・_・- のみ (32 文字以内)
+          variable: new_username
+          type: text
+          required: true
+          min: 1
+          max: 32
