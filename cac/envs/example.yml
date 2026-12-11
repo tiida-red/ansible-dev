@@ -1,34 +1,83 @@
 ---
-# 環境ファイルの雛形。コピーして <...> を書き換える:
-#   cp cac/envs/example.yml cac/envs/<環境名>.yml
-#   ansible-vault encrypt cac/envs/<環境名>.yml
-#   ansible-vault edit cac/envs/<環境名>.yml   # パスワードは暗号化後に入力する
+# =============================================================================
+# AAP 環境設定ファイルの雛形
+# =============================================================================
+# ジョブテンプレートの登録先となる AAP ごとに、このファイルをコピーして 1 つ作る。
+# コマンドはすべてリポジトリのルートで実行する。
+#
+# ■ 新しい環境を追加する
+#   1. コピーする (ファイル名は環境名)
+#        cp cac/envs/example.yml cac/envs/<環境名>.yml
+#   2. 暗号化する (Vault パスワードを決めて入力。忘れると復号できない)
+#        ansible-vault encrypt cac/envs/<環境名>.yml
+#   3. 編集して <...> を書き換える (AAP のパスワードは必ず暗号化した後に入力する)
+#        ansible-vault edit cac/envs/<環境名>.yml
+#
+# ■ AAP に事前に用意するもの (この CaC では作成しない)
+#   - 組織
+#   - プロジェクト (cac_manage_project: true にすれば CaC で作成できる)
+#   - インベントリ (EC2 動的インベントリでは、OS に合わせて ansible_user を設定する)
+#   - 認証情報: マシン (SSH) / Amazon Web Services
+#
+# ■ ジョブテンプレートを登録・更新する
+#   AAP でプロジェクトを同期してから実行する。
+#        source .venv/bin/activate
+#        ansible-playbook cac/configure_rhel_job_templates.yml \
+#          -e @cac/envs/<環境名>.yml --ask-vault-pass
+#
+#   初回だけ、コレクションを入れる (ansible.cfg に Automation Hub のトークンが必要)
+#        ansible-galaxy collection install -r cac/collections-requirements.yml
+#
+# ■ 内容の確認・変更
+#        ansible-vault view cac/envs/<環境名>.yml    # 表示
+#        ansible-vault edit cac/envs/<環境名>.yml    # 編集
+#        ansible-vault rekey cac/envs/<環境名>.yml   # Vault パスワードの変更
+#
+# ■ 注意
+#   - cac/envs/ は example.yml 以外 Git の対象外。このリポジトリは公開されているため、
+#     暗号化していても環境ファイルを追加 (git add -f) しないこと。
+#     Git に残らないので、必要に応じて別の場所にバックアップする。
+#   - -e @<ファイル> を付け忘れると、環境変数 CONTROLLER_* の接続先に
+#     rhel_job_templates.yml の既定値で登録される。
+# =============================================================================
+
 # --- AAP への接続 ---
 controller_host: "https://<AAP のホスト名>"
 controller_username: "admin"
 controller_password: "<パスワード>"
-controller_verify_ssl: true # false は自己署名証明書の検証環境のみ
+# 証明書を検証するか。false は自己署名証明書の検証環境のみ
+controller_verify_ssl: true
 
 # --- AAP 上の名前 (rhel_job_templates.yml の値より優先される) ---
+# 大文字・小文字・空白まで AAP の表示と一致させる
 cac_organization: "<組織名>"
 cac_project: "<プロジェクト名>"
-# false: 既存プロジェクトを使う / true: cac_project_scm_* で作成・更新する
+cac_inventory: "<インベントリ名>"
+cac_machine_credential: "<マシン認証情報名>"
+cac_execution_environment: "" # 空なら組織/既定の EE (AWS 系は amazon.aws を含む EE が必要)
+
+# --- プロジェクトの管理 ---
+# false: 既存プロジェクトをそのまま使う (下の cac_project_scm_* は使わない)
+# true : 下の設定でプロジェクトを作成・更新する
 cac_manage_project: false
 cac_project_scm_url: "https://github.com/<org>/<repo>.git"
 cac_project_scm_branch: main
-cac_project_scm_credential: ""
-cac_inventory: "<インベントリ名>"
-cac_machine_credential: "<マシン認証情報名>"
-cac_execution_environment: "" # 空なら組織/既定の EE
+cac_project_scm_credential: "" # 非公開リポジトリのときの Source Control 認証情報名
 
-# --- AWS (VM 作成用) ---
+# --- AWS (AWS - ... のジョブテンプレート用) ---
 cac_aws_credential: "AWS" # 種類 Amazon Web Services の認証情報名
-cac_aws_region: us-east-2
-cac_aws_availability_zone: us-east-2a
-cac_aws_key_name: "<キーペア名>"
+cac_aws_region: us-east-2 # Survey のリージョンの既定値
+cac_aws_availability_zone: us-east-2a # VM 作成の AZ の既定値 (上のリージョン内)
+cac_aws_key_name: "" # VM 作成のキーペア名の既定値 (空なら実行時に入力)
+cac_aws_hosted_zone_name: "" # Route 53 のホストゾーン名の既定値 (空なら実行時に入力)
 
-# --- 確認結果レポート (環境ごとに別の非公開リポジトリにする) ---
-cac_report_git_repo: ""
-# 種類 Report Git Token の認証情報名。新しい AAP では "" で一度実行して種類を作り、
-# AAP の画面で認証情報を作成してから名前を設定して再実行する
+# --- 確認結果レポート (使わない場合は 2 つとも "" のまま) ---
+# 使わない場合、確認モードのワークフローは最後のレポート送信で失敗する。
+# 設定手順:
+#   1. 非公開リポジトリを用意する (環境ごとに分ける。共有すると latest.md が上書きされる)
+#   2. cac_report_credential は "" のまま CaC を一度実行する
+#      (認証情報の種類 Report Git Token が作られる)
+#   3. AAP の画面でその種類の認証情報を作り、トークンを入力する
+#   4. その名前を cac_report_credential に設定して、CaC を再実行する
+cac_report_git_repo: "" # 例: https://github.com/<org>/<非公開リポジトリ>.git
 cac_report_credential: ""

@@ -149,7 +149,10 @@
     - name: Public Hosted ZoneのAレコードを表示
       ansible.builtin.debug:
         msg: "Public Hosted ZoneのAレコード: {{ item.name }} -> {{ item.resource_records[0].value }}"
-      loop: "{{ public_records.resource_record_sets | selectattr('type', 'equalto', 'A') | list }}"
+      loop: >-
+        {{ public_records.resource_record_sets
+           | selectattr('type', 'equalto', 'A')
+           | selectattr('resource_records', 'defined') | list }}
 
     - name: 実行結果の確認 (Private Hosted Zone)
       amazon.aws.route53_info:
@@ -159,4 +162,7 @@
     - name: Private Hosted ZoneのAレコードを表示
       ansible.builtin.debug:
         msg: "Private Hosted ZoneのAレコード: {{ item.name }} -> {{ item.resource_records[0].value }}"
-      loop: "{{ private_records.resource_record_sets | selectattr('type', 'equalto', 'A') | list }}"
+      loop: >-
+        {{ private_records.resource_record_sets
+           | selectattr('type', 'equalto', 'A')
+           | selectattr('resource_records', 'defined') | list }}

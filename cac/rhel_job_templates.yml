@@ -27,6 +27,7 @@ cac_aws_credential: "AWS" # AAP に作成済みの認証情報 (種類: Amazon W
 cac_aws_region: us-east-2
 cac_aws_availability_zone: us-east-2a
 cac_aws_key_name: "" # Survey のキーペア名の既定値
+cac_aws_hosted_zone_name: "" # Survey の Route 53 ホストゾーン名の既定値
 
 # --- OS 別アップデート用ジョブテンプレートとワークフローで共通の Survey ---
 update_survey: &update_survey
@@ -411,6 +412,30 @@ rhel_job_templates:
           type: text
           required: false
           default: ""
+        - question_name: リージョン
+          variable: region
+          type: text
+          required: true
+          default: "{{ cac_aws_region }}"
+
+  - name: AWS - Register All Hosts to Route53
+    playbook: add-allhosts2route53.yml
+    description: リージョン内の実行中インスタンスをすべて Route 53 に A レコード登録する (Name タグ.ゾーン名)
+    become_enabled: false
+    ask_limit_on_launch: false
+    credentials:
+      - "{{ cac_aws_credential }}"
+    survey_enabled: true
+    survey_spec:
+      name: Route53 registration
+      description: 同じ名前の A レコードは上書きされます
+      spec:
+        - question_name: ホストゾーン名
+          question_description: 例 example.com (同じ名前のパブリックとプライベートの両方のゾーンが必要)
+          variable: hosted_zone_name
+          type: text
+          required: true
+          default: "{{ cac_aws_hosted_zone_name }}"
         - question_name: リージョン
           variable: region
           type: text
